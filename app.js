@@ -72,6 +72,7 @@ async function loadStore() {
   const categories = check(await db.from("categories").select("id,name").eq("shop_id", shop.id).order("name"));
   const products = check(await db.from("products").select("id,name,price_paise,image_url,category_id")
     .eq("shop_id", shop.id).order("created_at", { ascending: false }));
+  await loadTemplates();
   store = { shop, categories, products };
   document.title = shop.name;
   renderStore();
@@ -137,7 +138,8 @@ function loginView() {
   }
   appTabs("guest");
   appManifest("Buildora", "#7c3aed");
-  show(html`<div class="hero"><h1>Buildora</h1><p>Your own shop website at yourshop.buildora.in</p></div>
+  show(html`<div class="hero"><h1>Buildora</h1><p id="tagline">Your own shop website in minutes</p></div>
+    <div id="notes"></div>
     <form data-do="auth" class="card">
       <h2>Shop owner login</h2>
       <input name="email" type="email" placeholder="Email" required>
@@ -145,6 +147,7 @@ function loginView() {
       <div class="row"><button name="mode" value="login">Log in</button><button name="mode" value="signup">Sign up</button></div>
       <p><button type="button" data-click="forgot">Forgot password?</button></p>
     </form>`);
+  decorateHome();
 }
 submits.auth = async (f) => {
   const creds = { email: f.get("email"), password: f.get("password") };
@@ -236,7 +239,10 @@ async function dashboard() {
         <div class="row"><select name="status" style="width:160px">${["new", "confirmed", "delivered", "cancelled"].map((s) =>
           html`<option ${o.status === s ? "selected" : ""}>${s}</option>`)}</select><button>Update</button></div>
       </form>`)}</div>`);
+  app.insertAdjacentHTML("beforeend", String(html`<div data-view="chat" class="card">${chatBox(shopId, "Chat with Buildora")}</div>`));
   appTabs("owner");
+  decorateHome();
+  refreshChat();
 }
 
 const save = async (query) => { check(await query); await dashboard(); };
@@ -306,33 +312,36 @@ clicks.pay = async ({ plan, period }) => {
 
 /* ---------- Platform admin ---------- */
 async function adminView() {
-  appTabs(null);
+  await loadTemplates();
   const plans = check(await db.from("plans").select("*").order("monthly_paise"));
   const settings = check(await db.from("settings").select("*").maybeSingle());
   const shops = check(await db.from("shops").select("*"));
   const subs = check(await db.from("subscriptions").select("*"));
   const payments = check(await db.from("payments").select("*").order("created_at", { ascending: false }).limit(50));
   const name = (id) => shops.find((s) => s.id === id)?.name;
+  const extras = await adminExtras(shops, settings);
   show(html`<div class="row"><h1>Buildora Admin</h1><button data-click="logout">Log out</button></div>
-    ${plans.map((p) => html`<form data-do="plan" class="card"><input type="hidden" name="id" value="${p.id}">
+    ${plans.map((p) => html`<form data-do="plan" data-view="plans" class="card"><input type="hidden" name="id" value="${p.id}">
       <label>Name<input name="name" value="${p.name}" required></label>
       <label>₹ per month<input name="monthly" type="number" min="1" step="0.01" value="${p.monthly_paise / 100}" required></label>
       <label>₹ per year<input name="yearly" type="number" min="1" step="0.01" value="${p.yearly_paise / 100}" required></label>
       <label>Product limit (empty = unlimited)<input name="limit" type="number" min="1" value="${p.product_limit}"></label>
       <label>Features<input name="features" value="${p.features}"></label><button>Save plan</button></form>`)}
-    <form data-do="settings" class="card">
+    <form data-do="settings" data-view="plans" class="card">
       <label>Free trial days<input name="trial" type="number" min="0" max="365" value="${settings.trial_days}" required></label>
       <label>Grace days after expiry<input name="grace" type="number" min="0" max="90" value="${settings.grace_days}" required></label>
       <button>Save</button></form>
-    <div class="card"><h2>Shops (${shops.length})</h2>${subs.map((s) => html`<form data-do="sub" class="card">
+    <div data-view="shops" class="card"><h2>Shops (${shops.length})</h2>${subs.map((s) => html`<form data-do="sub" class="card">
       <input type="hidden" name="id" value="${s.shop_id}"><b>${name(s.shop_id)}</b>
       <select name="plan">${plans.map((p) => html`<option value="${p.id}" ${p.id === s.plan_id ? "selected" : ""}>${p.name}</option>`)}</select>
       <input name="ends" type="date" value="${s.ends_at.slice(0, 10)}" required><button>Save</button>
       ${suspendButton(shops.find((x) => x.id === s.shop_id))}</form>`)}</div>
-    ${settings.disabled_templates ? html`<form data-do="templates" class="card"><h2>Templates</h2>${Object.keys(TEMPLATES).map((t) =>
+    ${settings.disabled_templates ? html`<form data-do="templates" data-view="templates" class="card"><h2>Templates</h2>${Object.keys(TEMPLATES).map((t) =>
       html`<label><input type="checkbox" name="on" value="${t}" style="width:auto" ${settings.disabled_templates.includes(t) ? "" : "checked"}> ${t}</label><br>`)}
       <button>Save templates</button></form>` : ""}
-    <div class="card"><h2>Payments</h2>${payments.map((p) => html`<p>${day(p.created_at)} · ${name(p.shop_id)} · ${rupees(p.amount_paise)} · ${p.status}</p>`)}</div>`);
+    <div data-view="plans" class="card"><h2>Payments</h2>${payments.map((p) => html`<p>${day(p.created_at)} · ${name(p.shop_id)} · ${rupees(p.amount_paise)} · ${p.status}</p>`)}</div>
+    ${extras}`);
+  appTabs("admin");
 }
 const suspendButton = (shop) => shop?.suspended === undefined ? "" :
   html`<button type="button" data-click="suspend" data-id="${shop.id}" data-on="${shop.suspended ? "" : "1"}">${shop.suspended ? "Restore shop" : "Suspend shop"}</button>`;
@@ -357,8 +366,8 @@ addEventListener("DOMContentLoaded", async () => {
   if (slug === null) return show(html`<div class="card"><h1>Shop not found</h1></div>`);
   if (!C.SUPABASE_URL || !C.SUPABASE_ANON_KEY) return show(html`<div class="card"><h1>Setup needed</h1><p>Add your Supabase URL and anon key in config.js.</p></div>`);
   if (!window.supabase) return show(html`<div class="card">Could not load. Check your internet and refresh.</div>`);
-  if (typeof renderStore !== "function" || typeof appTabs !== "function")
-    return show(html`<div class="card error">A website file is missing. Upload design.js, pwa.js and the new index.html.</div>`);
+  if (typeof renderStore !== "function" || typeof appTabs !== "function" || typeof loadTemplates !== "function")
+    return show(html`<div class="card error">A website file is missing. Upload design.js, pwa.js, extras.js and the new HTML file.</div>`);
   const recovering = location.hash.includes("type=recovery");
   db = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, slug ? { auth: { persistSession: false } } : {});
   try {
