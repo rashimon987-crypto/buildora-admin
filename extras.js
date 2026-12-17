@@ -52,14 +52,15 @@ submits.send = async (f, form) => {
 
 /* ---------- Admin: chat list, templates, platform settings ---------- */
 async function adminExtras(shops, settings) {
+  const upi = await upiAdmin(shops, settings);
   const messages = (await db.from("messages").select("*").order("id", { ascending: false }).limit(300)).data;
-  if (!messages || settings.tagline === undefined) return html`<div class="card error">Run upgrade5.sql to get templates, settings and chat.</div>`;
+  if (!messages || settings.tagline === undefined) return html`${upi}<div class="card error">Run upgrade5.sql to get templates, settings and chat.</div>`;
   const latest = new Map();
   for (const m of messages) if (!latest.has(m.shop_id)) latest.set(m.shop_id, m);
   const ordered = [...shops].sort((a, b) => (latest.get(b.id)?.id || 0) - (latest.get(a.id)?.id || 0));
   const field = (label, control) => html`<label>${label}${control}</label>`;
   const select = (name, list) => html`<select name="${name}">${list.map((v) => html`<option>${v}</option>`)}</select>`;
-  return html`
+  return html`${upi}
     <div data-view="chat" class="card">${chatShop ? chatBox(chatShop, shops.find((s) => s.id === chatShop)?.name) : html`<h2>Chats</h2><p>Choose a shop.</p>`}</div>
     <div data-view="chat" class="card">${ordered.map((s) => {
       const m = latest.get(s.id);
@@ -100,3 +101,43 @@ clicks.removeTemplate = async ({ id }) => {
 };
 submits.platform = (f) => adminSave(db.from("settings").update({ tagline: f.get("tagline"), brand_color: f.get("brand_color"),
   announcement: f.get("announcement").trim(), support_whatsapp: f.get("support_whatsapp").trim(), allow_new_shops: f.has("allow_new_shops") }).eq("id", true));
+
+/* ---------- Direct UPI payment (used while the admin has set a UPI ID) ---------- */
+const razorpayPay = clicks.pay;
+clicks.pay = async (data) => {
+  const { data: settings } = await db.from("settings").select("*").maybeSingle();
+  if (!settings?.upi_id) return razorpayPay(data);
+  const plan = check(await db.from("plans").select("*").eq("id", data.plan).maybeSingle());
+  const paise = data.period === "year" ? plan.yearly_paise : plan.monthly_paise;
+  const link = "upi://pay?" + new URLSearchParams({ pa: settings.upi_id, pn: "Buildora", am: (paise / 100).toFixed(2), cu: "INR", tn: `Buildora ${plan.name}` }).toString().replace(/\+/g, "%20");
+  const box = document.getElementById("upibox");
+  box.innerHTML = html`<div class="card"><h2>Pay ${rupees(paise)} (${plan.name}, ${data.period})</h2>
+    <p><a class="btn wa" href="${link}">Open UPI app</a></p>
+    <p>Or pay to this UPI ID: <b>${settings.upi_id}</b> <button type="button" data-click="copyUpi" data-id="${settings.upi_id}">Copy</button></p>
+    <form data-do="utr"><input type="hidden" name="plan" value="${plan.id}"><input type="hidden" name="period" value="${data.period}">
+      <label>After paying, enter the 12-digit UTR / reference number<input name="utr" inputmode="numeric" pattern="[0-9]{12}" maxlength="12" required></label>
+      <button>I have paid</button></form></div>`;
+  box.scrollIntoView({ behavior: "smooth" });
+};
+clicks.copyUpi = async ({ id }) => { await navigator.clipboard?.writeText(id); alert("UPI ID: " + id); };
+submits.utr = async (f) => {
+  check(await db.rpc("submit_upi", { p_plan: f.get("plan"), p_period: f.get("period"), p_utr: f.get("utr").trim() }));
+  alert("Sent for approval. Your plan starts once the admin checks the payment.");
+  await dashboard();
+};
+async function upiAdmin(shops, settings) {
+  if (settings.upi_id === undefined) return html`<div data-view="plans" class="card error">Run upgrade6.sql to accept UPI payments.</div>`;
+  const pending = check(await db.from("payments").select("*").eq("status", "pending").order("created_at"));
+  return html`<div data-view="plans" class="card"><h2>UPI payments waiting (${pending.length})</h2>
+    <p>Check your bank or UPI app for the UTR and amount before approving.</p>
+    ${pending.map((p) => html`<div class="card"><b>${shops.find((s) => s.id === p.shop_id)?.name}</b> · ${p.plan_id} (${p.period}) · ${rupees(p.amount_paise)}<br>UTR: <b>${p.utr}</b>
+      <div class="row"><button data-click="review" data-id="${p.id}" data-ok="1">Approve</button><button data-click="review" data-id="${p.id}" data-ok="">Reject</button></div></div>`)}</div>
+    <form data-do="upi" data-view="plans" class="card"><h2>Your UPI ID</h2>
+      <input name="upi_id" placeholder="name@bank" value="${settings.upi_id}"><small>Leave empty to use Razorpay.</small><div><button>Save UPI ID</button></div></form>`;
+}
+clicks.review = async ({ id, ok }) => {
+  if (!confirm(ok ? "Did you receive this money? Approve?" : "Reject this payment?")) return;
+  check(await db.rpc("review_upi", { p_payment: id, p_ok: !!ok }));
+  await adminView();
+};
+submits.upi = (f) => adminSave(db.from("settings").update({ upi_id: f.get("upi_id").trim() }).eq("id", true));
