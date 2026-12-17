@@ -270,6 +270,7 @@ async function billingCard(id) {
     db.from("plans").select("*").order("monthly_paise").then(check),
     db.from("settings").select("*").maybeSingle().then(check),
   ]);
+  const waiting = (await db.from("payments").select("*").eq("shop_id", id).eq("status", "pending")).data?.length;
   const left = new Date(sub.ends_at) - Date.now();
   const graceEnd = new Date(sub.ends_at).getTime() + settings.grace_days * DAY;
   const warning = left <= 0 && Date.now() >= graceEnd ? "Expired. Your shop website is hidden until you renew. Your data is safe."
@@ -278,6 +279,7 @@ async function billingCard(id) {
   return html`<div data-view="shop" class="card"><h2>Subscription</h2>
     <p>Plan: <b>${plans.find((p) => p.id === sub.plan_id)?.name}</b> · valid until ${day(sub.ends_at)}</p>
     ${warning ? html`<p class="error">${warning}</p>` : ""}
+    ${waiting ? html`<p class="card">⏳ Your UPI payment is waiting for admin approval.</p>` : ""}<div id="upibox"></div>
     <div class="grid">${plans.map((p) => html`<div class="card"><b>${p.name}</b><p>${p.features}</p>
       <button data-click="pay" data-plan="${p.id}" data-period="month">${rupees(p.monthly_paise)} / month</button>
       <p></p><button data-click="pay" data-plan="${p.id}" data-period="year">${rupees(p.yearly_paise)} / year</button></div>`)}</div></div>`;
