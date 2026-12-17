@@ -2,7 +2,8 @@
 // App feel: bottom buttons, install on phone, WhatsApp order message.
 const TABS = {
   store: [["home", "🏠", "Home"], ["products", "🛍️", "Products"], ["cart", "🛒", "Cart"], ["contact", "💬", "Contact"]],
-  owner: [["shop", "🏪", "My shop"], ["products", "📦", "Products"], ["orders", "🧾", "Orders"]],
+  owner: [["shop", "🏪", "My shop"], ["products", "📦", "Products"], ["orders", "🧾", "Orders"], ["chat", "💬", "Chat"]],
+  admin: [["shops", "🏪", "Shops"], ["plans", "💳", "Plans"], ["templates", "🎨", "Templates"], ["chat", "💬", "Chat"], ["settings", "⚙️", "Settings"]],
   guest: [],
 };
 let installEvent = null, tabMode = null;
@@ -18,14 +19,13 @@ function appTabs(mode) {
   const installed = matchMedia("(display-mode: standalone)").matches;
   bar.innerHTML = html`${tabs.map(([id, icon, label]) => html`<button type="button" data-click="tab" data-id="${id}" class="${document.body.dataset.tab === id ? "on" : ""}">
       <span>${icon}</span>${label}${id === "cart" ? html`<b id="badge"></b>` : ""}</button>`)}
-    ${installed ? "" : html`<button type="button" data-click="install"><span>📲</span>Install</button>`}`;
+    ${installed || tabMode === "admin" ? "" : html`<button type="button" data-click="install"><span>📲</span>Install</button>`}`;
   cartBadge();
 }
 function cartBadge() {
   const badge = document.getElementById("badge");
   if (badge) badge.textContent = Object.values(cart).reduce((a, b) => a + b, 0) || "";
 }
-clicks.tab = ({ id }) => { document.body.dataset.tab = id; appTabs(tabMode); scrollTo(0, 0); };
 
 // Gives the main site and every shop its own name and colour when installed.
 function appManifest(name, color, shop) {
