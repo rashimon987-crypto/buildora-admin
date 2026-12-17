@@ -13,13 +13,14 @@ const TEMPLATES = {
   furniture: tpl("#713f12", "#a3a380", "#faf7f2", "Poppins", "round", "left", "flat", "🛋️", "Made for your home"),
   general: tpl("#7c3aed", "#f59e0b", "#faf7ff", "Poppins", "round", "center", "soft", "🛍️", "Welcome to our shop"),
 };
+const BUILT_IN = Object.keys(TEMPLATES);
 const CHOICES = { buttons: ["round", "pill", "square"], hero: ["center", "left", "split"], card: ["soft", "outline", "shadow", "flat"], columns: ["2", "3", "4"] };
 const LABELS = { banner: "Banner", about: "About us", offer: "Offer strip", products: "Products", contact: "Contact" };
 
 // Design data is owner input shown to visitors, so every value is checked before use.
 function cleanDesign(raw, shop) {
   const d = raw && typeof raw === "object" ? raw : {};
-  const name = TEMPLATES[d.template] ? d.template : TEMPLATES[shop.category] ? shop.category : "general";
+  const name = Object.hasOwn(TEMPLATES, d.template) ? d.template : Object.hasOwn(TEMPLATES, shop.category) ? shop.category : "general";
   const base = TEMPLATES[name];
   const color = (v, f) => (/^#[0-9a-f]{6}$/i.test(v) ? v : f);
   const pick = (v, list, f) => (list.includes(v) ? v : f);
@@ -112,6 +113,7 @@ clicks.editor = async () => {
   if (!shop.design) return alert("Run upgrade2.sql in Supabase first.");
   const categories = check(await db.from("categories").select("id,name").eq("shop_id", shopId).order("name"));
   const products = check(await db.from("products").select("id,name,price_paise,image_url,category_id").eq("shop_id", shopId).eq("active", true));
+  await loadTemplates();
   edit = { shop, categories, products, design: cleanDesign(shop.design, shop), device: "mobile", dirty: false };
   const settings = (await db.from("settings").select("*").maybeSingle()).data;
   edit.disabled = settings?.disabled_templates || [];
