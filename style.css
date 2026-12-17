@@ -13,3 +13,78 @@ button,.btn{background:var(--brand);color:#fff;border:0;border-radius:10px;paddi
 .error{background:#fee2e2;color:#991b1b;padding:10px;border-radius:10px}
 .row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .hidden{display:none}
+
+/* Shop website */
+body.site{background:var(--bg);font-family:var(--font),system-ui,sans-serif}
+.site main{max-width:1100px}
+.site section{margin:16px 0}
+.site main nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.site main nav b{margin-right:auto;font-size:1.2rem}
+.site main nav button{background:transparent;color:var(--brand);padding:6px 10px}
+.site .hero{display:flex;gap:16px;flex-direction:column;justify-content:center;align-items:center;background:linear-gradient(120deg,var(--brand),var(--accent))}
+.hero-left .hero{align-items:flex-start;text-align:left}
+.site .hero img{max-width:360px;aspect-ratio:4/3}
+.icon{font-size:3rem}
+.offer{background:var(--accent);color:#111;border-radius:16px;padding:8px 16px;text-align:center}
+img.wide{aspect-ratio:16/9}
+.btn-pill button{border-radius:999px}
+.btn-square button{border-radius:2px}
+.card-outline .grid .card{border:2px solid var(--brand)}
+.card-shadow .grid .card{border:0;box-shadow:0 6px 20px #0002}
+.card-flat .grid .card{border:0;border-radius:4px;background:#fff}
+.site .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(min-width:700px){
+  .site .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hero-split .hero{flex-direction:row;justify-content:space-between;text-align:left;padding:40px}
+}
+@media(min-width:1000px){
+  .cols-2 .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cols-4 .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:no-preference){
+  .animate section{animation:rise .6s ease both}
+  .animate .grid .card{transition:transform .2s}
+  .animate .grid .card:hover{transform:translateY(-4px)}
+}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+
+/* Editor */
+.editing main{max-width:1300px}
+.editor{display:flex;flex-direction:column-reverse;gap:12px}
+.section{border:1px solid #cfc5e6;border-radius:12px;padding:8px;margin:8px 0;background:#fff}
+.section.dragging{opacity:.5;border-style:dashed}
+.handle{cursor:grab;touch-action:none;padding:8px 12px;font-size:1.3rem}
+#frame{height:620px;overflow:hidden;border:2px solid #cfc5e6;border-radius:12px;margin-top:8px}
+#preview{border:0;transform-origin:0 0}
+@media(min-width:900px){
+  .editor{display:grid;grid-template-columns:340px minmax(0,1fr)}
+  .preview{position:sticky;top:8px;align-self:start}
+}
+
+/* App-style bottom buttons */
+body[data-tab]{padding-bottom:80px}
+#tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;border-top:1px solid #ece6f8;z-index:20;padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+#tabs:empty{display:none}
+#tabs button{flex:1;background:none;color:#6b6280;border-radius:10px;padding:4px;font-size:.75rem;position:relative}
+#tabs button span{display:block;font-size:1.35rem}
+#tabs button.on{color:var(--brand);font-weight:700}
+#badge{position:absolute;top:0;left:56%;background:var(--brand);color:#fff;border-radius:99px;padding:0 6px}
+#badge:empty{display:none}
+body[data-tab=home] [data-view]:not([data-view~=home]),
+body[data-tab=products] [data-view]:not([data-view~=products]),
+body[data-tab=cart] [data-view]:not([data-view~=cart]),
+body[data-tab=contact] [data-view]:not([data-view~=contact]),
+body[data-tab=shop] [data-view]:not([data-view~=shop]),
+body[data-tab=orders] [data-view]:not([data-view~=orders]){display:none}
+.wa{background:#15803d;margin:4px 0}
+@media(max-width:699px){.site main nav button{display:none}}
+body.busy::after{content:"Please wait…";position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#1f1633;color:#fff;padding:8px 18px;border-radius:99px;z-index:30}
+#chatlog{max-height:50vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.msg{background:#f1ecfb;border-radius:12px;padding:8px 12px;max-width:85%;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.mine{background:#dcfce7;align-self:flex-end}
+.msg small{display:block;opacity:.6;font-size:.7rem}
+body[data-tab=chat] [data-view]:not([data-view~=chat]),
+body[data-tab=shops] [data-view]:not([data-view~=shops]),
+body[data-tab=plans] [data-view]:not([data-view~=plans]),
+body[data-tab=templates] [data-view]:not([data-view~=templates]),
+body[data-tab=settings] [data-view]:not([data-view~=settings]){display:none}
