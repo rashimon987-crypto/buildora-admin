@@ -110,7 +110,7 @@ clicks.pay = async (data) => {
   const { data: settings } = await db.from("settings").select("*").maybeSingle();
   if (!settings?.upi_id) return razorpayPay(data);
   const plan = check(await db.from("plans").select("*").eq("id", data.plan).maybeSingle());
-  const paise = data.period === "year" ? plan.yearly_paise : plan.monthly_paise;
+  const paise = priceFor(plan, data.period);
   const link = "upi://pay?" + new URLSearchParams({ pa: settings.upi_id, pn: "Buildora", am: (paise / 100).toFixed(2), cu: "INR", tn: `Buildora ${plan.name}` }).toString().replace(/\+/g, "%20");
   const box = document.getElementById("upibox");
   box.innerHTML = html`<div class="card"><h2>Pay ${rupees(paise)} (${plan.name}, ${data.period})</h2>
