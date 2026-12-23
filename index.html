@@ -5,15 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Buildora Admin</title>
   <meta name="robots" content="noindex">
-  <link rel="stylesheet" href="style.css">
+  <style>
+    .splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;color:#fff;padding:24px;background:linear-gradient(135deg,#6d28d9,#db2777 55%,#f59e0b);background-size:200% 200%;animation:sf 5s ease infinite;font-family:system-ui,sans-serif}
+    .splash .logo{font-size:4.5rem;line-height:1;animation:sb 1.1s ease-in-out infinite;filter:drop-shadow(0 12px 14px #0004)}
+    .splash h1{margin:6px 0 0;font-size:2.4rem;letter-spacing:.02em;overflow-wrap:anywhere}
+    .splash p{margin:0;opacity:.92}
+    .splash .bar{width:170px;height:7px;border-radius:99px;background:#fff4;overflow:hidden;margin-top:14px}
+    .splash .bar i{display:block;width:40%;height:100%;border-radius:99px;background:#fff;animation:ss 1.1s ease-in-out infinite}
+    .splash .conf{position:absolute;font-size:1.8rem;opacity:.35;animation:sb 3s ease-in-out infinite}
+    @keyframes sf{0%,100%{background-position:0 0}50%{background-position:100% 100%}}
+    @keyframes sb{0%,100%{transform:translateY(0) rotate(-6deg)}50%{transform:translateY(-18px) rotate(6deg)}}
+    @keyframes ss{0%{transform:translateX(-120%)}100%{transform:translateX(350%)}}
+  </style>
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body data-page="admin">
-  <main id="app">Loading…</main>
+  <main id="app"><div class="splash"><span class="conf" style="left:12%;top:16%">✨</span><span class="conf" style="right:14%;top:24%;animation-delay:.6s">🎁</span><span class="conf" style="left:18%;bottom:20%;animation-delay:1.2s">🛒</span><span class="conf" style="right:16%;bottom:14%;animation-delay:1.8s">⭐</span><div class="logo">🛍️</div><h1 id="sp-t">Buildora</h1><p>Admin panel</p><div class="bar"><i></i></div></div></main>
+  <script>try{var q=new URLSearchParams(location.search),s=q.get("shop")||q.get("demo");if(s)document.getElementById("sp-t").textContent=s.replace(/[^a-z0-9-]/gi,"")}catch(e){}</script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
   <script src="config.js"></script>
-  <script src="app.js"></script>
-  <script src="design.js"></script>
-  <script src="pwa.js"></script>
-  <script src="extras.js"></script>
+  <script src="app.js?v=10"></script>
+  <script src="design.js?v=10"></script>
+  <script src="pwa.js?v=10"></script>
+  <script src="extras.js?v=10"></script>
+  <script src="storefront.js?v=10"></script>
 </body>
 </html>
