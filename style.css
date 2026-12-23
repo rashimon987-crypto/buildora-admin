@@ -274,3 +274,7 @@ footer{background:linear-gradient(135deg,#1f1633,#4c1d95);color:#fff;border-radi
 footer a{color:#fff}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 .dashhead .row{flex-wrap:nowrap;align-items:flex-start}.dashhead .glass{width:auto;flex:none}
+
+.offerchip{display:inline-block;background:linear-gradient(135deg,#f59e0b,#ec4899);color:#fff;border-radius:99px;padding:3px 12px;font-weight:700;font-size:.85rem;margin:4px 0}
+.shopcard{display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+.domrow{background:#ecfeff;border-radius:12px;padding:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
