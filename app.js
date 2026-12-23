@@ -1,7 +1,8 @@
 "use strict";
 const app = document.getElementById("app");
 const ADMIN = document.body.dataset.page === "admin"; // admin.html
-const CATEGORIES = ["fashion", "grocery", "bakery", "electronics", "mobile", "footwear", "cosmetics", "furniture", "general"];
+const CATEGORIES = ["fashion", "grocery", "bakery", "electronics", "mobile", "footwear", "cosmetics", "furniture", "jewellery", "toys", "pharmacy", "books", "sports", "pets", "gifts", "general"];
+const ORDER_STATUSES = ["new", "confirmed", "packed", "shipped", "delivered", "cancelled"];
 const rupees = (p) => "₹" + (p / 100).toLocaleString("en-IN");
 
 // html`` escapes every inserted value, so shop and customer text can never run as code.
@@ -60,7 +61,7 @@ document.addEventListener("click", async (e) => {
 });
 
 /* ---------- Shop website (subdomain) ---------- */
-let store, cart = {}, filter = "", notice = "";
+let store, cart = {}, notice = "";
 
 async function loadStore() {
   const find = (cols) => db.from("shops").select(cols).eq("slug", slug).maybeSingle();
@@ -69,61 +70,14 @@ async function loadStore() {
   if (found.error) found = await find("id,name,category,theme_color"); // upgrade2.sql not run yet
   const shop = check(found);
   if (!shop) return show(html`<div class="card"><h1>Shop not found</h1><p>This shop does not exist or is not published.</p></div>`);
-  const categories = check(await db.from("categories").select("id,name").eq("shop_id", shop.id).order("name"));
-  const products = check(await db.from("products").select("id,name,price_paise,image_url,category_id")
-    .eq("shop_id", shop.id).order("created_at", { ascending: false }));
+  const categories = check(await db.from("categories").select("*").eq("shop_id", shop.id).order("name"));
+  const products = check(await db.from("products").select("*").eq("shop_id", shop.id).order("created_at", { ascending: false }));
   await loadTemplates();
+  if (typeof refreshMe === "function") await refreshMe();
   store = { shop, categories, products };
   document.title = shop.name;
   renderStore();
 }
-
-// Only the list and total are redrawn, so what the customer typed stays in the form.
-function drawCart() {
-  const { products, categories } = store;
-  const list = products.filter((p) => !filter || p.category_id === filter);
-  document.getElementById("list").innerHTML = html`
-    <p>${[{ id: "", name: "All" }, ...categories].map((c) =>
-      html`<button data-click="filter" data-id="${c.id}" style="opacity:${filter === c.id ? 1 : 0.6}">${c.name}</button> `)}</p>
-    <div class="grid">${list.map((p) => html`<div class="card">
-      ${p.image_url ? html`<img src="${p.image_url}" alt="${p.name}">` : ""}
-      <b>${p.name}</b><div>${rupees(p.price_paise)}</div>
-      ${cart[p.id]
-        ? html`<div class="row"><button data-click="qty" data-id="${p.id}" data-by="-1">−</button>${cart[p.id]}<button data-click="qty" data-id="${p.id}" data-by="1">+</button></div>`
-        : html`<button data-click="qty" data-id="${p.id}" data-by="1">Add</button>`}
-    </div>`)}</div>
-    ${products.length ? "" : html`<p>Products coming soon.</p>`}`;
-  const chosen = products.filter((p) => cart[p.id]);
-  document.getElementById("checkout").classList.toggle("hidden", !chosen.length);
-  document.getElementById("total").textContent = "Your order: " + rupees(chosen.reduce((s, p) => s + p.price_paise * cart[p.id], 0));
-  document.getElementById("notice").textContent = notice;
-  document.getElementById("empty").classList.toggle("hidden", !!chosen.length || !!notice);
-  cartBadge();
-}
-clicks.filter = ({ id }) => { filter = id; drawCart(); };
-clicks.qty = ({ id, by }) => { cart[id] = Math.min(99, Math.max(0, (cart[id] || 0) + Number(by))); notice = ""; drawCart(); };
-submits.order = async (f, form) => {
-  const details = { name: f.get("name").trim(), phone: f.get("phone").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, ""), address: f.get("address").trim() };
-  if (details.name.length < 2) throw new Error("Please enter your name.");
-  if (!/^[6-9]\d{9}$/.test(details.phone)) throw new Error("Please enter a 10-digit mobile number.");
-  if (details.address.length < 8) throw new Error("Please enter the full address: house name, street, place.");
-  const items = store.products.filter((p) => cart[p.id]).map((p) => ({ ...p, qty: cart[p.id] }));
-  const { data, error } = await db.rpc("place_order", {
-    p_slug: slug, p_name: details.name, p_phone: details.phone, p_address: details.address,
-    p_items: items.map((i) => ({ product_id: i.id, qty: i.qty })),
-  });
-  if (error) throw new Error(error.message.startsWith("Too many") ? error.message : "Could not place the order: " + error.message);
-  const ref = String(data).slice(0, 8);
-  cart = {}; form.reset();
-  notice = "Order placed. Reference: " + ref;
-  drawCart();
-  if (store.shop.whatsapp) {
-    const link = whatsappLink(store.shop, items, details, ref);
-    document.getElementById("notice").innerHTML = html`<div class="card"><p>Order saved. Reference: ${ref}. Now send it to the shop.</p>
-      <a class="btn wa" href="${link}">Send order on WhatsApp</a></div>`;
-    location.href = link;
-  }
-};
 
 /* ---------- Main site: login and dashboard ---------- */
 let shopId;
@@ -136,6 +90,7 @@ function loginView() {
       <input name="password" type="password" placeholder="Password" minlength="8" required>
       <button name="mode" value="login">Log in</button></form>`);
   }
+  if (typeof landingView === "function") return landingView();
   appTabs("guest");
   appManifest("Buildora", "#7c3aed");
   show(html`<div class="hero"><h1>Buildora</h1><p id="tagline">Your own shop website in minutes</p></div>
@@ -160,7 +115,7 @@ submits.auth = async (f) => {
 clicks.forgot = async () => {
   const email = document.querySelector("[name=email]").value.trim();
   if (!email) return alert("Type your email first, then tap Forgot password.");
-  const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin });
+  const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname + location.search });
   alert(error ? error.message : "Check your email for the reset link.");
 };
 function resetView() {
@@ -169,9 +124,9 @@ function resetView() {
 }
 submits.newPassword = async (f) => {
   check(await db.auth.updateUser({ password: f.get("password") }));
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", location.pathname + location.search);
   alert("Password changed.");
-  await dashboard();
+  await (slug ? loadStore() : dashboard());
 };
 clicks.logout = async () => {
   try { await db.auth.signOut({ scope: "local" }); }
@@ -195,7 +150,8 @@ async function dashboard() {
       <input name="name" placeholder="Shop name" minlength="2" maxlength="80" required>
       <input name="slug" placeholder="Web address, e.g. fashion" pattern="[a-z0-9][a-z0-9\\-]{1,30}[a-z0-9]" required>
       <small>Your site: <b>address</b>.${C.ROOT_DOMAIN} (cannot be changed later)</small>
-      <select name="category">${CATEGORIES.map((c) => html`<option>${c}</option>`)}</select>
+      <select name="category">${CATEGORIES.map((c) => html`<option ${c === (typeof chosenTemplate === "function" && chosenTemplate()) ? "selected" : ""}>${c}</option>`)}</select>
+      <label><input type="checkbox" name="samples" style="width:auto" checked> Add sample products (you can edit or hide them)</label>
       <button>Create shop</button></form>`);
   }
   shopId = shop.id;
@@ -204,58 +160,100 @@ async function dashboard() {
   const [categories, products, orders, billing] = await Promise.all([
     db.from("categories").select("id,name").eq("shop_id", shopId).order("name").then(check),
     db.from("products").select("*").eq("shop_id", shopId).order("created_at", { ascending: false }).then(check),
-    db.from("orders").select("*, order_items(product_name,qty)").eq("shop_id", shopId)
+    db.from("orders").select("*, order_items(*)").eq("shop_id", shopId)
       .order("created_at", { ascending: false }).limit(50).then(check),
     billingCard(shopId),
   ]);
-  show(html`<div class="row"><h1>${shop.name}</h1><button data-click="logout">Log out</button></div>
-    <p data-view="shop">${shop.published ? html`<a href="${site}" target="_blank">${site}</a>` : "Not published yet. Tick Published below."}</p>
+  const newOrders = orders.filter((o) => o.status === "new").length;
+  show(html`<div class="dashhead"><div class="row"><div><small>Welcome back 👋</small><h1>${shop.name}</h1></div><button class="glass" data-click="logout">Log out</button></div>
+      <p><span class="live ${shop.published && !shop.suspended ? "on" : ""}">${shop.published && !shop.suspended ? "● Live" : "● Not live"}</span></p>
+      <div data-view="shop">${shop.published ? html`<a class="btn light" href="${site}" target="_blank">🌐 Open my shop</a> <button type="button" class="glass" data-click="copy" data-url="${site}">🔗 Copy link</button>
+        <p class="sitelink">${site}</p>` : html`<p>Your shop is not published yet. Tick <b>Published</b> below and press Save.</p>`}</div>
+      <div class="stats" data-view="shop"><div class="stat s1"><b>${products.length}</b><small>Products</small></div><div class="stat s2"><b>${categories.length}</b><small>Categories</small></div>
+        <div class="stat s3"><b>${orders.length}</b><small>Orders</small></div><div class="stat s4"><b>${newOrders}</b><small>New orders</small></div></div></div>
     ${shop.suspended ? html`<p data-view="shop" class="error">This shop is suspended by the admin. It is hidden from customers.</p>` : ""}
     ${billing}
-    <form data-do="updateShop" data-view="shop" class="card"><h2>Website</h2>
+    <form data-do="updateShop" data-view="shop" class="card c-violet"><h2>🌐 Website</h2>
       <input name="name" value="${shop.name}" required>
       ${shop.whatsapp === undefined ? "" : html`<label>WhatsApp number for orders<input name="whatsapp" inputmode="tel" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="10 digits" value="${shop.whatsapp}"></label>`}
             <label><input type="checkbox" name="published" style="width:auto" ${shop.published ? "checked" : ""}> Published</label>
       <div><button>Save</button> <button type="button" data-click="editor">🎨 Design editor</button></div></form>
-    <div data-view="products" class="card"><h2>Categories</h2><p>${categories.map((c) => c.name).join(", ") || "None yet"}</p>
-      <form data-do="addCategory" class="row"><input name="name" placeholder="New category" required><button>Add category</button></form></div>
-    <div data-view="products" class="card"><h2>Products</h2>
+    <div data-view="products" class="card c-pink"><h2>🗂️ Categories</h2><p>${categories.map((c) => c.name).join(", ") || "None yet"}</p>
+      <form data-do="addCategory"><input name="name" placeholder="New category" required>
+        <label>Round photo (optional)<input name="photo" type="file" accept="image/*"></label><button>Add category</button></form>
+      ${categories.map((c) => html`<form data-do="catPhoto" class="row"><input type="hidden" name="id" value="${c.id}">
+        <b style="flex:1">${c.name}</b>${c.image_url ? html`<img src="${c.image_url}" alt="" style="width:40px;height:40px;border-radius:50%;object-fit:cover">` : ""}
+        <input name="photo" type="file" accept="image/*" style="width:auto" required><button>Save photo</button>
+        <button type="button" data-click="deleteCategory" data-id="${c.id}">Delete</button></form>`)}</div>
+    <div data-view="products" class="card c-amber"><h2>📦 Products</h2>
       <form data-do="addProduct">
         <input name="name" placeholder="Product name" required>
-        <input name="price" type="number" min="1" step="0.01" placeholder="Price in ₹" required>
+        <input name="price" type="number" min="1" step="0.01" placeholder="Selling price in ₹" required>
+        <input name="mrp" type="number" min="1" step="0.01" placeholder="Original price (MRP) in ₹, optional">
+        <input name="sizes" placeholder="Sizes, optional: S,M,L,XL" maxlength="100">
+        <input name="colors" placeholder="Colours, optional: black,white,red" maxlength="150">
         <select name="category_id"><option value="">No category</option>${categories.map((c) => html`<option value="${c.id}">${c.name}</option>`)}</select>
         <label>Photo (optional)<input name="photo" type="file" accept="image/*"></label>
         <button>Add product</button></form>
       ${products.map((p) => html`<form data-do="updateProduct" class="row">
         <input type="hidden" name="id" value="${p.id}"><b style="flex:1">${p.name}</b>
-        <input name="price" type="number" min="1" step="0.01" value="${p.price_paise / 100}" style="width:120px">
+        <input name="price" type="number" min="1" step="0.01" value="${p.price_paise / 100}" style="width:110px" title="Selling price">
+        ${p.mrp_paise === undefined ? "" : html`<input name="mrp" type="number" min="1" step="0.01" value="${p.mrp_paise ? p.mrp_paise / 100 : ""}" placeholder="MRP" style="width:100px" title="Original price">
+        <input name="sizes" value="${(p.sizes || []).join(",")}" placeholder="Sizes" style="width:130px"><input name="colors" value="${(p.colors || []).join(",")}" placeholder="Colours" style="width:150px">`}
         <label><input type="checkbox" name="active" style="width:auto" ${p.active ? "checked" : ""}> Visible</label>
-        <button>Save</button></form>`)}</div>
-    <div data-view="orders" class="card"><h2>Orders</h2>${orders.length ? "" : html`<p>No orders yet.</p>`}
-      ${orders.map((o) => html`<form data-do="orderStatus" class="card">
+        <button>Save</button> <button type="button" data-click="deleteProduct" data-id="${p.id}">Delete</button></form>`)}</div>
+    <div data-view="orders" class="card c-green"><h2>🧾 Orders</h2>${orders.length ? "" : html`<p>No orders yet.</p>`}
+      ${orders.map((o) => html`<form data-do="orderStatus" class="card ocard">
         <input type="hidden" name="id" value="${o.id}">
-        <b>${o.customer_name}</b> · ${o.phone} · ${rupees(o.total_paise)}
-        <div>${o.address}</div><div>${o.order_items.map((i) => `${i.product_name} × ${i.qty}`).join(", ")}</div>
-        <div class="row"><select name="status" style="width:160px">${["new", "confirmed", "delivered", "cancelled"].map((s) =>
-          html`<option ${o.status === s ? "selected" : ""}>${s}</option>`)}</select><button>Update</button></div>
+        <div class="row"><b>${o.customer_name}</b><span class="stchip st-${o.status}">${o.status}</span></div>
+        <small>#${o.id.slice(0, 8)} · ${new Date(o.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small>
+        <div>📞 ${o.phone} · <b>${rupees(o.total_paise)}</b></div>
+        <div>📍 ${o.address}</div><div>${o.order_items.map((i) => `${i.product_name}${i.variant ? ` (${i.variant})` : ""} × ${i.qty}`).join(", ")}</div>
+        <div class="row"><select name="status" style="width:160px">${ORDER_STATUSES.map((s) =>
+          html`<option ${o.status === s ? "selected" : ""}>${s}</option>`)}</select><button>Update</button>
+          <a class="btn wa" target="_blank" href="${`https://wa.me/91${o.phone}?text=${encodeURIComponent(`Hi ${o.customer_name}, your order #${o.id.slice(0, 8)} from ${shop.name} is now: ${o.status}.`)}`}">💬 Tell customer</a></div>
       </form>`)}</div>`);
-  app.insertAdjacentHTML("beforeend", String(html`<div data-view="chat" class="card">${chatBox(shopId, "Chat with Buildora")}</div>`));
+  app.insertAdjacentHTML("beforeend", String(html`<div data-view="chat" class="card c-sky">${chatBox(shopId, "Chat with Buildora")}</div>`));
   appTabs("owner");
   decorateHome();
   refreshChat();
 }
 
 const save = async (query) => { check(await query); await dashboard(); };
-const paise = (f) => Math.round(Number(f.get("price")) * 100);
-submits.createShop = (f) => save(db.from("shops").insert({ slug: f.get("slug").trim().toLowerCase(), name: f.get("name").trim(), category: f.get("category") }));
-submits.updateShop = (f) => save(db.from("shops").update({ ...(f.has("whatsapp") ? { whatsapp: f.get("whatsapp").trim() } : {}), name: f.get("name").trim(), published: f.get("published") === "on" }).eq("id", shopId));
-submits.addCategory = (f) => save(db.from("categories").insert({ shop_id: shopId, name: f.get("name").trim() }));
-submits.addProduct = async (f) => {
-  const photo = f.get("photo");
-  const image_url = photo && photo.size ? await uploadPhoto(photo) : null;
-  await save(db.from("products").insert({ shop_id: shopId, name: f.get("name").trim(), price_paise: paise(f), category_id: f.get("category_id") || null, image_url }));
+clicks.copy = async ({ url }) => {
+  try { await navigator.clipboard.writeText(url); alert("Link copied. Share it on WhatsApp!"); } catch { prompt("Copy this link:", url); }
 };
-submits.updateProduct = (f) => save(db.from("products").update({ price_paise: paise(f), active: f.get("active") === "on" }).eq("id", f.get("id")).eq("shop_id", shopId));
+clicks.deleteProduct = async ({ id }) => {
+  if (!confirm("Delete this product?")) return;
+  check(await db.from("products").delete().eq("id", id).eq("shop_id", shopId));
+  await dashboard();
+};
+const paise = (f) => Math.round(Number(f.get("price")) * 100);
+submits.createShop = async (f) => {
+  const row = check(await db.from("shops").insert({ slug: f.get("slug").trim().toLowerCase(), name: f.get("name").trim(), category: f.get("category") }).select("id").maybeSingle());
+  if (f.get("samples") && row && DEMO_DATA[f.get("category")]) await addSamples(row.id, f.get("category"));
+  await dashboard();
+};
+submits.updateShop = (f) => save(db.from("shops").update({ ...(f.has("whatsapp") ? { whatsapp: f.get("whatsapp").trim() } : {}), name: f.get("name").trim(), published: f.get("published") === "on" }).eq("id", shopId));
+const list = (v) => String(v || "").split(",").map((x) => x.trim().slice(0, 20)).filter(Boolean).slice(0, 12);
+const rupeesToPaise = (v) => (v === "" || v == null ? null : Math.round(Number(v) * 100));
+const variantFields = (f) => (f.has("sizes") ? { mrp_paise: rupeesToPaise(f.get("mrp")), sizes: list(f.get("sizes")), colors: list(f.get("colors")) } : {});
+const optionalPhoto = async (f) => { const p = f.get("photo"); return p && p.size ? uploadPhoto(p) : null; };
+submits.addCategory = async (f) => {
+  const image_url = await optionalPhoto(f);
+  await save(db.from("categories").insert({ shop_id: shopId, name: f.get("name").trim(), ...(image_url ? { image_url } : {}) }));
+};
+submits.catPhoto = async (f) => save(db.from("categories").update({ image_url: await optionalPhoto(f) }).eq("id", f.get("id")).eq("shop_id", shopId));
+clicks.deleteCategory = async ({ id }) => {
+  if (!confirm("Delete this category? Its products stay, without a category.")) return;
+  check(await db.from("categories").delete().eq("id", id).eq("shop_id", shopId));
+  await dashboard();
+};
+submits.addProduct = async (f) => {
+  const image_url = await optionalPhoto(f);
+  await save(db.from("products").insert({ shop_id: shopId, name: f.get("name").trim(), price_paise: paise(f), category_id: f.get("category_id") || null, image_url, ...variantFields(f) }));
+};
+submits.updateProduct = (f) => save(db.from("products").update({ price_paise: paise(f), active: f.get("active") === "on", ...variantFields(f) }).eq("id", f.get("id")).eq("shop_id", shopId));
 submits.orderStatus = (f) => save(db.from("orders").update({ status: f.get("status") }).eq("id", f.get("id")).eq("shop_id", shopId));
 
 /* ---------- Subscription ---------- */
@@ -276,7 +274,7 @@ async function billingCard(id) {
   const warning = left <= 0 && Date.now() >= graceEnd ? "Expired. Your shop website is hidden until you renew. Your data is safe."
     : left <= 0 ? `Expired. Renew before ${day(graceEnd)} to keep your website online.`
     : left < 7 * DAY ? `Renew soon: your plan ends on ${day(sub.ends_at)}.` : "";
-  return html`<div data-view="shop" class="card"><h2>Subscription</h2>
+  return html`<div data-view="shop" class="card c-blue"><h2>💳 Subscription</h2>
     <p>Plan: <b>${plans.find((p) => p.id === sub.plan_id)?.name}</b> · valid until ${day(sub.ends_at)}</p>
     ${warning ? html`<p class="error">${warning}</p>` : ""}
     ${waiting ? html`<p class="card">⏳ Your UPI payment is waiting for admin approval.</p>` : ""}<div id="upibox"></div>
@@ -365,13 +363,15 @@ submits.sub = (f) => adminSave(db.from("subscriptions").update({ plan_id: f.get(
 /* ---------- Start ---------- */
 addEventListener("DOMContentLoaded", async () => {
   if (new URLSearchParams(location.search).has("preview") && parent !== window) return startPreview();
+  const demo = new URLSearchParams(location.search).get("demo");
+  if (demo && typeof DEMO_DATA !== "undefined" && Object.hasOwn(DEMO_DATA, demo) && !ADMIN) { appTabs("store"); return startDemo(demo); }
   if (slug === null) return show(html`<div class="card"><h1>Shop not found</h1></div>`);
   if (!C.SUPABASE_URL || !C.SUPABASE_ANON_KEY) return show(html`<div class="card"><h1>Setup needed</h1><p>Add your Supabase URL and anon key in config.js.</p></div>`);
   if (!window.supabase) return show(html`<div class="card">Could not load. Check your internet and refresh.</div>`);
   if (typeof renderStore !== "function" || typeof appTabs !== "function" || typeof loadTemplates !== "function")
     return show(html`<div class="card error">A website file is missing. Upload design.js, pwa.js, extras.js and the new HTML file.</div>`);
   const recovering = location.hash.includes("type=recovery");
-  db = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, slug ? { auth: { persistSession: false } } : {});
+  db = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, slug ? { auth: { persistSession: true, storageKey: "buildora-customer" } } : {});
   try {
     if (recovering) { await db.auth.getSession(); return resetView(); }
     await (slug ? loadStore() : dashboard());
