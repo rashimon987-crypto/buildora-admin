@@ -1,7 +1,7 @@
 "use strict";
 // App feel: bottom buttons, install on phone, WhatsApp order message.
 const TABS = {
-  store: [["home", "🏠", "Home"], ["products", "🛍️", "Products"], ["cart", "🛒", "Cart"], ["contact", "💬", "Contact"]],
+  store: [["home", "🏠", "Home"], ["categories", "▦", "Categories"], ["search", "🔍", "Search"], ["cart", "🛒", "Cart"], ["account", "👤", "Account"]],
   owner: [["shop", "🏪", "My shop"], ["products", "📦", "Products"], ["orders", "🧾", "Orders"], ["chat", "💬", "Chat"]],
   admin: [["shops", "🏪", "Shops"], ["plans", "💳", "Plans"], ["templates", "🎨", "Templates"], ["chat", "💬", "Chat"], ["settings", "⚙️", "Settings"]],
   guest: [],
@@ -18,13 +18,13 @@ function appTabs(mode) {
   if (!tabs.length) delete document.body.dataset.tab;
   const installed = matchMedia("(display-mode: standalone)").matches;
   bar.innerHTML = html`${tabs.map(([id, icon, label]) => html`<button type="button" data-click="tab" data-id="${id}" class="${document.body.dataset.tab === id ? "on" : ""}">
-      <span>${icon}</span>${label}${id === "cart" ? html`<b id="badge"></b>` : ""}</button>`)}
-    ${installed || tabMode === "admin" ? "" : html`<button type="button" data-click="install"><span>📲</span>Install</button>`}`;
+      <span>${icon}</span>${label}${id === "cart" ? html`<b class="cbadge"></b>` : ""}</button>`)}
+    ${installed || tabMode === "admin" || tabMode === "store" ? "" : html`<button type="button" data-click="install"><span>📲</span>Install</button>`}`;
   cartBadge();
 }
 function cartBadge() {
-  const badge = document.getElementById("badge");
-  if (badge) badge.textContent = Object.values(cart).reduce((a, b) => a + b, 0) || "";
+  const total = Object.values(cart).reduce((a, l) => a + l.qty, 0) || "";
+  document.querySelectorAll(".cbadge").forEach((b) => (b.textContent = total));
 }
 
 // Gives the main site and every shop its own name and colour when installed.
@@ -47,7 +47,7 @@ clicks.install = async () => {
 if ("serviceWorker" in navigator && !new URLSearchParams(location.search).has("preview")) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 function whatsappLink(shop, items, details, ref) {
-  const lines = [`*New order - ${shop.name}*`, ...items.map((i) => `${i.name} × ${i.qty} = ${rupees(i.price_paise * i.qty)}`),
+  const lines = [`*New order - ${shop.name}*`, ...items.map((i) => `${i.name}${i.variant ? ` (${i.variant})` : ""} × ${i.qty} = ${rupees(i.price_paise * i.qty)}`),
     `*Total: ${rupees(items.reduce((s, i) => s + i.price_paise * i.qty, 0))}*`, "",
     `Name: ${details.name}`, `Phone: ${details.phone}`, `Address: ${details.address}`, `Ref: ${ref}`];
   return `https://wa.me/91${shop.whatsapp}?text=${encodeURIComponent(lines.join("\n"))}`;
