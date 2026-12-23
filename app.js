@@ -29,9 +29,13 @@ const C = window.CONFIG;
 const rootName = C.ROOT_DOMAIN.replace(/:\d+$/, "");
 const onOwnDomain = location.hostname === rootName || location.hostname.endsWith("." + rootName);
 const asked = new URLSearchParams(location.search).get("shop");
-const slug = shopSlug(location.host, C.ROOT_DOMAIN) || (asked === null ? shopSlug(location.host, C.ROOT_DOMAIN) : /^[a-z0-9-]{3,32}$/.test(asked) ? asked : null);
+let slug = shopSlug(location.host, C.ROOT_DOMAIN) || (asked === null ? shopSlug(location.host, C.ROOT_DOMAIN) : /^[a-z0-9-]{3,32}$/.test(asked) ? asked : null);
 const siteUrl = (name) => onOwnDomain ? `${location.protocol}//${name}.${C.ROOT_DOMAIN}` : `${location.origin}${location.pathname}?shop=${name}`;
-let db;
+const adminSite = (name) => onOwnDomain ? siteUrl(name) : C.MAIN_SITE_URL ? `${C.MAIN_SITE_URL.replace(/\/$/, "")}/?shop=${name}` : "";
+let db, firstPay = false, planInfo = { canDomain: false, domainPlans: "" };
+// Monthly price for this shop: the first-month offer applies only until the first paid payment.
+const monthPrice = (p) => (firstPay && p.intro_paise ? p.intro_paise : p.monthly_paise);
+const priceFor = (p, period) => (period === "year" ? p.yearly_paise : monthPrice(p));
 
 const friendly = (e) => e.code === "23505" ? "That name or address is already taken."
   : e.code === "23514" ? "Please check the values you entered." : e.message;
@@ -156,7 +160,7 @@ async function dashboard() {
   }
   shopId = shop.id;
   // Owners can also read other published shops, so always filter by shop_id.
-  const site = siteUrl(shop.slug);
+  const site = shop.custom_domain && shop.domain_status === "active" ? "https://" + shop.custom_domain : siteUrl(shop.slug);
   const [categories, products, orders, billing] = await Promise.all([
     db.from("categories").select("id,name").eq("shop_id", shopId).order("name").then(check),
     db.from("products").select("*").eq("shop_id", shopId).order("created_at", { ascending: false }).then(check),
@@ -178,6 +182,7 @@ async function dashboard() {
       ${shop.whatsapp === undefined ? "" : html`<label>WhatsApp number for orders<input name="whatsapp" inputmode="tel" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="10 digits" value="${shop.whatsapp}"></label>`}
             <label><input type="checkbox" name="published" style="width:auto" ${shop.published ? "checked" : ""}> Published</label>
       <div><button>Save</button> <button type="button" data-click="editor">🎨 Design editor</button></div></form>
+    ${domainCard(shop)}
     <div data-view="products" class="card c-pink"><h2>🗂️ Categories</h2><p>${categories.map((c) => c.name).join(", ") || "None yet"}</p>
       <form data-do="addCategory"><input name="name" placeholder="New category" required>
         <label>Round photo (optional)<input name="photo" type="file" accept="image/*"></label><button>Add category</button></form>
@@ -261,6 +266,16 @@ const DAY = 86400000;
 const day = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
 // Returns nothing if upgrade.sql has not been run yet, so the dashboard keeps working.
+const DOMAIN_CHIP = { requested: ["confirmed", "Waiting for activation"], active: ["delivered", "Active ✔"], rejected: ["cancelled", "Not accepted"] };
+const domainCard = (shop) => shop.custom_domain === undefined ? "" : html`<form data-do="domain" data-view="shop" class="card c-sky"><h2>🔗 Your own web address</h2>
+  ${!planInfo.canDomain ? html`<p>Use your own domain like <b>www.myshop.com</b> on the <b>${planInfo.domainPlans}</b> plan.</p>` : html`
+    <input name="domain" placeholder="www.myshop.com" value="${shop.custom_domain || ""}" autocapitalize="none">
+    ${shop.custom_domain ? html`<p>Status: <span class="stchip st-${DOMAIN_CHIP[shop.domain_status]?.[0]}">${DOMAIN_CHIP[shop.domain_status]?.[1]}</span></p>` : ""}
+    <small>1) Buy a domain (GoDaddy, Hostinger, etc.). 2) In its DNS settings add a <b>CNAME</b> record: name <b>www</b>, value <b>cname.vercel-dns.com</b>. 3) Save it here. We activate it within a day. If something is different, we will message you in Chat.</small>
+    <div><button>Save domain</button> ${shop.custom_domain ? html`<button type="button" data-click="removeDomain">Remove</button>` : ""}</div>`}</form>`;
+submits.domain = async (f) => { check(await db.rpc("request_domain", { p_domain: f.get("domain") })); await dashboard(); };
+clicks.removeDomain = async () => { if (!confirm("Remove your domain?")) return; check(await db.rpc("request_domain", { p_domain: "" })); await dashboard(); };
+
 async function billingCard(id) {
   const sub = (await db.from("subscriptions").select("*").eq("shop_id", id).maybeSingle()).data;
   if (!sub) return "";
@@ -269,6 +284,8 @@ async function billingCard(id) {
     db.from("settings").select("*").maybeSingle().then(check),
   ]);
   const waiting = (await db.from("payments").select("*").eq("shop_id", id).eq("status", "pending")).data?.length;
+  firstPay = !(await db.from("payments").select("id").eq("shop_id", id).eq("status", "paid").limit(1)).data?.length;
+  planInfo = { canDomain: !!plans.find((p) => p.id === sub.plan_id)?.custom_domain, domainPlans: plans.filter((p) => p.custom_domain).map((p) => p.name).join(" / ") || "higher" };
   const left = new Date(sub.ends_at) - Date.now();
   const graceEnd = new Date(sub.ends_at).getTime() + settings.grace_days * DAY;
   const warning = left <= 0 && Date.now() >= graceEnd ? "Expired. Your shop website is hidden until you renew. Your data is safe."
@@ -279,7 +296,9 @@ async function billingCard(id) {
     ${warning ? html`<p class="error">${warning}</p>` : ""}
     ${waiting ? html`<p class="card">⏳ Your UPI payment is waiting for admin approval.</p>` : ""}<div id="upibox"></div>
     <div class="grid">${plans.map((p) => html`<div class="card"><b>${p.name}</b><p>${p.features}</p>
-      <button data-click="pay" data-plan="${p.id}" data-period="month">${rupees(p.monthly_paise)} / month</button>
+      ${firstPay && p.intro_paise ? html`<p class="offerchip">🎉 First month only ${rupees(p.intro_paise)}!</p>` : ""}
+      <button data-click="pay" data-plan="${p.id}" data-period="month">${firstPay && p.intro_paise ? `${rupees(p.intro_paise)} first month` : `${rupees(p.monthly_paise)} / month`}</button>
+      ${firstPay && p.intro_paise ? html`<small>then ${rupees(p.monthly_paise)} / month</small>` : ""}
       <p></p><button data-click="pay" data-plan="${p.id}" data-period="year">${rupees(p.yearly_paise)} / year</button></div>`)}</div></div>`;
 }
 
@@ -319,6 +338,7 @@ async function adminView() {
   const subs = check(await db.from("subscriptions").select("*"));
   const payments = check(await db.from("payments").select("*").order("created_at", { ascending: false }).limit(50));
   const name = (id) => shops.find((s) => s.id === id)?.name;
+  const rich = (await db.rpc("admin_shops")).data;
   const extras = await adminExtras(shops, settings);
   show(html`<div class="row"><h1>Buildora Admin</h1><button data-click="logout">Log out</button></div>
     ${plans.map((p) => html`<form data-do="plan" data-view="plans" class="card"><input type="hidden" name="id" value="${p.id}">
@@ -326,16 +346,17 @@ async function adminView() {
       <label>₹ per month<input name="monthly" type="number" min="1" step="0.01" value="${p.monthly_paise / 100}" required></label>
       <label>₹ per year<input name="yearly" type="number" min="1" step="0.01" value="${p.yearly_paise / 100}" required></label>
       <label>Product limit (empty = unlimited)<input name="limit" type="number" min="1" value="${p.product_limit}"></label>
-      <label>Features<input name="features" value="${p.features}"></label><button>Save plan</button></form>`)}
+      <label>Features<input name="features" value="${p.features}"></label>
+      ${p.intro_paise === undefined ? "" : html`<input type="hidden" name="v10" value="1">
+        <label>First-month offer price in ₹ (empty = no offer)<input name="intro" type="number" min="1" step="0.01" value="${p.intro_paise ? p.intro_paise / 100 : ""}"></label>
+        <label><input type="checkbox" name="domain" style="width:auto" ${p.custom_domain ? "checked" : ""}> Allow the shop's own domain on this plan</label>`}
+      <button>Save plan</button></form>`)}
     <form data-do="settings" data-view="plans" class="card">
       <label>Free trial days<input name="trial" type="number" min="0" max="365" value="${settings.trial_days}" required></label>
       <label>Grace days after expiry<input name="grace" type="number" min="0" max="90" value="${settings.grace_days}" required></label>
       <button>Save</button></form>
-    <div data-view="shops" class="card"><h2>Shops (${shops.length})</h2>${subs.map((s) => html`<form data-do="sub" class="card">
-      <input type="hidden" name="id" value="${s.shop_id}"><b>${name(s.shop_id)}</b>
-      <select name="plan">${plans.map((p) => html`<option value="${p.id}" ${p.id === s.plan_id ? "selected" : ""}>${p.name}</option>`)}</select>
-      <input name="ends" type="date" value="${s.ends_at.slice(0, 10)}" required><button>Save</button>
-      ${suspendButton(shops.find((x) => x.id === s.shop_id))}</form>`)}</div>
+    <div data-view="shops" class="card c-violet"><h2>🏪 Shops (${shops.length})</h2>
+      ${Array.isArray(rich) ? rich.map((r) => shopCard(r, subs.find((x) => x.shop_id === r.id), plans, shops)) : html`<p class="error">Run upgrade10.sql to see owner emails and links.</p>${subs.map((s) => subForm(s, plans, shops))}`}</div>
     ${settings.disabled_templates ? html`<form data-do="templates" data-view="templates" class="card"><h2>Templates</h2>${Object.keys(TEMPLATES).map((t) =>
       html`<label><input type="checkbox" name="on" value="${t}" style="width:auto" ${settings.disabled_templates.includes(t) ? "" : "checked"}> ${t}</label><br>`)}
       <button>Save templates</button></form>` : ""}
@@ -343,6 +364,23 @@ async function adminView() {
     ${extras}`);
   appTabs("admin");
 }
+const subForm = (s, plans, shops) => html`<form data-do="sub" class="card">
+      <input type="hidden" name="id" value="${s.shop_id}"><b>${shops.find((x) => x.id === s.shop_id)?.name}</b>
+      <select name="plan">${plans.map((p) => html`<option value="${p.id}" ${p.id === s.plan_id ? "selected" : ""}>${p.name}</option>`)}</select>
+      <input name="ends" type="date" value="${s.ends_at.slice(0, 10)}" required><button>Save</button>
+      ${suspendButton(shops.find((x) => x.id === s.shop_id))}</form>`;
+function shopCard(r, sub, plans, shops) {
+  const link = adminSite(r.slug), state = r.suspended ? ["cancelled", "Suspended"] : r.published ? ["delivered", "Live"] : ["packed", "Draft"];
+  const dom = r.custom_domain ? html`<div class="domrow">🌐 <b>${r.custom_domain}</b> <span class="stchip st-${DOMAIN_CHIP[r.domain_status]?.[0]}">${DOMAIN_CHIP[r.domain_status]?.[1]}</span>
+      <button type="button" data-click="domainSet" data-id="${r.id}" data-status="active">Activate</button>
+      <button type="button" data-click="domainSet" data-id="${r.id}" data-status="rejected">Reject</button></div>` : "";
+  return html`<div class="card shopcard"><div class="row"><b>${r.name}</b><span class="stchip st-${state[0]}">${state[1]}</span></div>
+    <div>🔗 ${link ? html`<a href="${link}" target="_blank">${link}</a>` : html`<b>${r.slug}</b> <small>(add MAIN_SITE_URL in config.js to get a link)</small>`}</div>
+    <div>✉️ <a href="mailto:${r.email}">${r.email}</a>${r.whatsapp ? html` · 💬 <a href="https://wa.me/91${r.whatsapp}" target="_blank">${r.whatsapp}</a>` : ""}</div>
+    <small>Joined ${day(r.created_at)} · 📦 ${r.products} products · 🧾 ${r.orders} orders</small>${dom}
+    ${sub ? subForm(sub, plans, shops) : ""}</div>`;
+}
+clicks.domainSet = async ({ id, status }) => { check(await db.rpc("admin_domain", { p_shop: id, p_status: status })); await adminView(); };
 const suspendButton = (shop) => shop?.suspended === undefined ? "" :
   html`<button type="button" data-click="suspend" data-id="${shop.id}" data-on="${shop.suspended ? "" : "1"}">${shop.suspended ? "Restore shop" : "Suspend shop"}</button>`;
 clicks.suspend = async ({ id, on }) => {
@@ -356,7 +394,8 @@ submits.templates = (f) => {
   return adminSave(db.from("settings").update({ disabled_templates: Object.keys(TEMPLATES).filter((t) => !on.includes(t)) }).eq("id", true));
 };
 const adminSave = async (query) => { check(await query); alert("Saved"); await adminView(); };
-submits.plan = (f) => adminSave(db.from("plans").update({ name: f.get("name"), monthly_paise: Math.round(f.get("monthly") * 100), yearly_paise: Math.round(f.get("yearly") * 100), product_limit: f.get("limit") ? Number(f.get("limit")) : null, features: f.get("features") }).eq("id", f.get("id")));
+submits.plan = (f) => adminSave(db.from("plans").update({ name: f.get("name"), monthly_paise: Math.round(f.get("monthly") * 100), yearly_paise: Math.round(f.get("yearly") * 100), product_limit: f.get("limit") ? Number(f.get("limit")) : null, features: f.get("features"),
+  ...(f.has("v10") ? { intro_paise: f.get("intro") ? Math.round(f.get("intro") * 100) : null, custom_domain: f.has("domain") } : {}) }).eq("id", f.get("id")));
 submits.settings = (f) => adminSave(db.from("settings").update({ trial_days: Number(f.get("trial")), grace_days: Number(f.get("grace")) }).eq("id", true));
 submits.sub = (f) => adminSave(db.from("subscriptions").update({ plan_id: f.get("plan"), ends_at: f.get("ends") + "T23:59:59+05:30" }).eq("shop_id", f.get("id")));
 
@@ -371,6 +410,12 @@ addEventListener("DOMContentLoaded", async () => {
   if (typeof renderStore !== "function" || typeof appTabs !== "function" || typeof loadTemplates !== "function")
     return show(html`<div class="card error">A website file is missing. Upload design.js, pwa.js, extras.js and the new HTML file.</div>`);
   const recovering = location.hash.includes("type=recovery");
+  if (slug === "" && !ADMIN && !onOwnDomain && asked === null && !/(^localhost$|^127\.|\.vercel\.app$|\.localhost$)/.test(location.hostname)) {
+    // A shop's own domain (e.g. www.myshop.com): find which shop it belongs to.
+    const probe = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+    const { data } = await probe.rpc("shop_by_domain", { p_host: location.hostname });
+    if (typeof data === "string") slug = data;
+  }
   db = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, slug ? { auth: { persistSession: true, storageKey: "buildora-customer" } } : {});
   try {
     if (recovering) { await db.auth.getSession(); return resetView(); }
