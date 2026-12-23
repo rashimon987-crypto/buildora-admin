@@ -22,6 +22,8 @@ async function decorateHome() {
   const line = document.getElementById("tagline");
   if (line) line.textContent = s.tagline;
   const box = document.getElementById("notes");
+  const sup = document.getElementById("support");
+  if (sup && s.support_whatsapp) sup.innerHTML = html`<a href="https://wa.me/91${s.support_whatsapp}">WhatsApp support</a>`;
   if (box) box.innerHTML = html`${s.announcement ? html`<p class="card">📢 ${s.announcement}</p>` : ""}
     ${s.allow_new_shops ? "" : html`<p class="error">New shop registration is closed for now.</p>`}
     ${s.support_whatsapp ? html`<p><a class="btn wa" href="https://wa.me/91${s.support_whatsapp}" target="_blank">Buildora support on WhatsApp</a></p>` : ""}`;
@@ -29,7 +31,7 @@ async function decorateHome() {
 
 /* ---------- Chat ---------- */
 let chatShop = null;
-const chatBox = (id, title) => html`<h2>${title}</h2><div id="chatlog" data-shop="${id}">Loading…</div>
+const chatBox = (id, title) => html`<h2>💬 ${title}</h2><div id="chatlog" data-shop="${id}">Loading…</div>
   <form data-do="send" class="row"><input type="hidden" name="shop" value="${id}">
     <input name="body" placeholder="Type a message" maxlength="1000" autocomplete="off" required style="flex:1;width:auto"><button>Send</button></form>`;
 
